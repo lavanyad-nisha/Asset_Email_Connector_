@@ -3,6 +3,7 @@ import email
 from email.message import Message
 from typing import List, Optional, Tuple, Dict, Any
 import logging
+import msal
 
 logger = logging.getLogger(__name__)
 
@@ -12,20 +13,27 @@ class EnterpriseEmailConnector:
     Supports secure IMAP connections over SSL.
     """
 
-    def __init__(self, host: str, username: str, password: str, port: int = 993) -> None:
+    def __init__(self, host: str, username: str, password: Optional[str] = None, port: int = 993,
+                 tenant_id: Optional[str] = None, client_id: Optional[str] = None, client_secret: Optional[str] = None) -> None:
         """
         Initializes the EnterpriseEmailConnector.
 
         Args:
             host (str): The IMAP server host (e.g., 'imap.gmail.com', 'outlook.office365.com').
             username (str): The email account username.
-            password (str): The email account password.
+            password (str, optional): The email account password.
             port (int, optional): The IMAP SSL port. Defaults to 993.
+            tenant_id (str, optional): Azure Tenant ID for OAuth2.
+            client_id (str, optional): Azure Client ID for OAuth2.
+            client_secret (str, optional): Azure Client Secret for OAuth2.
         """
         self.host = host
         self.port = port
         self.username = username
         self.password = password
+        self.tenant_id = tenant_id
+        self.client_id = client_id
+        self.client_secret = client_secret
         self.connection: Optional[imaplib.IMAP4_SSL] = None
 
     def connect(self) -> bool:
@@ -37,7 +45,20 @@ class EnterpriseEmailConnector:
         """
         try:
             self.connection = imaplib.IMAP4_SSL(self.host, self.port)
-            self.connection.login(self.username, self.password)
+            
+            if self.password:
+                self.connection.login(self.username, self.password)
+            elif self.tenant_id and self.client_id and self.client_secret:
+                token = self._get_msal_token()
+                if not token:
+                    logger.error("Failed to acquire MSAL token.")
+                    return False
+                auth_string = self._generate_xoauth2_string(token)
+                self.connection.authenticate('XOAUTH2', lambda x: auth_string)
+            else:
+                logger.error("Insufficient credentials provided for authentication.")
+                return False
+                
             logger.info(f"Successfully connected and logged in to {self.host}")
             return True
         except imaplib.IMAP4.error as e:
@@ -47,7 +68,31 @@ class EnterpriseEmailConnector:
             logger.error(f"An unexpected error occurred during connection: {e}")
             return False
 
-    def fetch_emails(self, mailbox: str = "inbox", search_criteria: str = "ALL") -> List[Dict[str, Any]]:
+    def _get_msal_token(self) -> Optional[str]:
+        """Acquires an OAuth2 Access Token using MSAL."""
+        try:
+            authority = f"https://login.microsoftonline.com/{self.tenant_id}"
+            app = msal.ConfidentialClientApplication(
+                self.client_id, authority=authority, client_credential=self.client_secret
+            )
+            scopes = ["https://outlook.office365.com/.default"]
+            result = app.acquire_token_for_client(scopes=scopes)
+            
+            if "access_token" in result:
+                return result["access_token"]
+            else:
+                logger.error(f"MSAL Token Error: {result.get('error_description', result)}")
+                return None
+        except Exception as e:
+            logger.error(f"Exception during MSAL token acquisition: {e}")
+            return None
+
+    def _generate_xoauth2_string(self, token: str) -> bytes:
+        """Generates the bytes string required for IMAP XOAUTH2."""
+        auth_string = f"user={self.username}\x01auth=Bearer {token}\x01\x01"
+        return auth_string.encode("utf-8")
+
+    def fetch_emails(self, mailbox: str = "inbox", search_criteria: str = "ALL") -> Dict[str, Any]:
         """
         Fetches emails from the specified mailbox based on search criteria.
 
@@ -56,24 +101,24 @@ class EnterpriseEmailConnector:
             search_criteria (str, optional): The IMAP search criteria. Defaults to "ALL".
 
         Returns:
-            List[Dict[str, Any]]: A list of dictionaries containing parsed email data.
+            Dict[str, Any]: A dictionary containing total emails count and list of parsed email data.
         """
         emails_data: List[Dict[str, Any]] = []
 
         if not self.connection:
             logger.error("Connection is not established. Call connect() first.")
-            return emails_data
+            return {"total_emails": len(emails_data), "emails": emails_data}
 
         try:
             status, messages = self.connection.select(mailbox, readonly=True)
             if status != "OK":
                 logger.error(f"Failed to select mailbox {mailbox}: {messages}")
-                return emails_data
+                return {"total_emails": len(emails_data), "emails": emails_data}
 
             status, search_data = self.connection.search(None, search_criteria)
             if status != "OK":
                 logger.error(f"Failed to search emails with criteria '{search_criteria}': {search_data}")
-                return emails_data
+                return {"total_emails": len(emails_data), "emails": emails_data}
 
             email_ids = search_data[0].split()
 
@@ -98,7 +143,10 @@ class EnterpriseEmailConnector:
         except Exception as e:
             logger.error(f"An error occurred during fetch_emails: {e}")
 
-        return emails_data
+        return {
+            "total_emails": len(emails_data),
+            "emails": emails_data
+        }
 
     def _parse_email(self, raw_email_bytes: bytes) -> Optional[Dict[str, Any]]:
         """
@@ -117,12 +165,10 @@ class EnterpriseEmailConnector:
             msg: Message = email.message_from_string(decoded_email)
 
             subject = msg.get("Subject", "")
-            sender = msg.get("From", "")
             body = self._extract_body(msg)
 
             return {
                 "subject": subject,
-                "sender": sender,
                 "body": body,
             }
         except Exception as e:
