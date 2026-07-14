@@ -1,0 +1,24 @@
+PENDING ORGANIZATIONAL APPROVAL
+================================
+
+The license for this software has not yet been determined.
+
+This package is proprietary until a license is formally selected and
+approved by the repository owner and legal/compliance team.
+
+Placeholder fields to be completed upon approval:
+--------------------------------------------------
+  License Type    : [TO BE CONFIRMED - e.g. MIT / Apache 2.0 / Proprietary]
+  Copyright Year  : [YEAR]
+  Copyright Holder: [ORGANIZATION NAME]
+  Author Email    : [AUTHOR EMAIL]
+
+Until this file is replaced with an approved license, all rights are
+reserved by the copyright holder. No permission is granted to use,
+copy, modify, merge, publish, distribute, sublicense, or sell copies
+of this software.
+
+Action Required
+---------------
+Replace this file with the full text of the approved license before
+publishing this package publicly on PyPI or any other package index.
