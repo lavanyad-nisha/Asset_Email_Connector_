@@ -6,6 +6,6 @@ setup(
     description="Enterprise Email Connector for Assets",
     author="Enterprise Development Team",
     packages=find_packages(),
-    install_requires=[],
+    install_requires=["msal>=1.20.0"],
     python_requires=">=3.8",
 )
