@@ -11,7 +11,7 @@ An enterprise-grade Python library for securely connecting to and processing ema
 
 ## Installation
 
-You can install the connector from your internal package repository:
+You can install the connector from PyPI:
 
 ```bash
 pip install assets-email-connector
